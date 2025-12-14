@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>KinéRévisions</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- Firebase compat -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+<style>
+:root{--p:#2e8b8b;--a:#f4a261}
+body{margin:0;font-family:Arial;background:#f7fbfb}
+header{background:linear-gradient(135deg,var(--p),#4fb3b3);color:white;padding:1.5rem;text-align:center}
+nav{display:flex;gap:1rem;justify-content:center;background:white;padding:1rem}
+nav button{border:none;padding:.6rem 1.2rem;border-radius:12px;font-weight:bold;background:#e0f4f4;cursor:pointer}
+nav button:hover{background:var(--a);color:white}
+main{max-width:1200px;margin:auto;padding:2rem}
+section{display:none}
+section.active{display:block}
+.card{background:white;border-radius:18px;padding:1.5rem;margin-bottom:1.5rem;box-shadow:0 8px 20px rgba(0,0,0,.05)}
+input,textarea,select{width:100%;padding:.6rem;border-radius:8px;border:1px solid #ccc;margin-bottom:.6rem}
+button.action{background:var(--p);color:white;border:none;padding:.6rem 1.2rem;border-radius:10px;cursor:pointer}
+.folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem}
+.folder{background:linear-gradient(135deg,#2e8b8b,#4fb3b3);color:white;padding:1rem;border-radius:16px;text-align:center;font-weight:bold;cursor:pointer}
+.exercise{border:2px dashed var(--p);padding:1rem;border-radius:14px;text-align:center}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>🦴 KinéRévisions</h1>
+<p>Plateforme IFMK personnalisable</p>
+</header>
+
+<nav>
+<button onclick="show('home')">Accueil</button>
+<button onclick="show('create')">Créer</button>
+<button onclick="show('review')">Réviser</button>
+<button onclick="show('stats')">Stats</button>
+<button onclick="login()">Connexion</button>
+</nav>
+
+<main>
+
+<!-- ACCUEIL -->
+<section id="home" class="active">
+<div class="card">
+<h2>📚 Mes dossiers</h2>
+<div id="folder-list" class="folders"></div>
+<input id="folder-name" placeholder="Nouveau dossier">
+<button class="action" onclick="addFolder()">Ajouter</button>
+</div>
+</section>
+
+<!-- CREATION -->
+<section id="create">
+<div class="card">
+<h2>➕ Créer un contenu</h2>
+
+<select id="type">
+<option value="flashcard">Flashcard</option>
+<option value="cloze">Texte à trous</option>
+<option value="qcm">QCM</option>
+</select>
+
+<select id="folder-select"></select>
+
+<div id="form"></div>
+
+<button class="action" onclick="create()">Créer</button>
+</div>
+</section>
+
+<!-- REVISION -->
+<section id="review">
+<div class="card">
+<h2>🧠 Révision</h2>
+<div id="exercise" class="exercise">Sélectionne un dossier</div>
+<br>
+<button class="action" onclick="answer(true)">Je sais</button>
+<button class="action" onclick="answer(false)">À revoir</button>
+</div>
+</section>
+
+<!-- STATS -->
+<section id="stats">
+<div class="card">
+<h2>📊 Session</h2>
+<p id="stats-text">Aucune session</p>
+</div>
+</section>
+
+</main>
+
+<script>
+firebase.initializeApp({
+  apiKey:"TA_CLE_API",
+  authDomain:"clem-firebase.firebaseapp.com",
+  projectId:"clem-firebase"
+});
+
+const auth=firebase.auth();
+const db=firebase.firestore();
+
+let currentUser=null,session={total:0,known:0,review:0},items=[],current=null;
+
+function show(id){
+  document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+}
+
+function login(){
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+}
+
+auth.onAuthStateChanged(u=>{
+  if(u){currentUser=u;loadFolders();}
+});
+
+function addFolder(){
+  db.collection("folders").add({uid:currentUser.uid,name:folderName.value});
+  loadFolders();
+}
+
+function loadFolders(){
+  folderList.innerHTML="";
+  folderSelect.innerHTML="";
+  db.collection("folders").where("uid","==",currentUser.uid).get().then(s=>{
+    s.forEach(d=>{
+      folderList.innerHTML+=`<div class="folder">${d.data().name}</div>`;
+      folderSelect.innerHTML+=`<option value="${d.id}">${d.data().name}</option>`;
+    });
+  });
+}
+
+type.onchange=()=>renderForm();
+renderForm();
+
+function renderForm(){
+  if(type.value==="flashcard")
+    form.innerHTML=`<input id="q" placeholder="Question"><textarea id="a" placeholder="Réponse"></textarea>`;
+  if(type.value==="cloze")
+    form.innerHTML=`<textarea id="q" placeholder="Texte avec [[réponses]]"></textarea>`;
+  if(type.value==="qcm")
+    form.innerHTML=`<input id="q" placeholder="Question">
+    <input id="o1" placeholder="Option 1">
+    <input id="o2" placeholder="Option 2">
+    <input id="o3" placeholder="Option 3">
+    <input id="c" placeholder="Index correct (0-2)">`;
+}
+
+function create(){
+  let data={uid:currentUser.uid,folder:folderSelect.value,type:type.value};
+  if(type.value==="flashcard"){data.q=q.value;data.a=a.value}
+  if(type.value==="cloze"){data.text=q.value}
+  if(type.value==="qcm"){data.q=q.value;data.o=[o1.value,o2.value,o3.value];data.c=c.value}
+  db.collection("items").add(data);
+  alert("Ajouté");
+}
+
+function loadReview(){
+  db.collection("items").where("uid","==",currentUser.uid).get().then(s=>{
+    items=s.docs.map(d=>({...d.data(),id:d.id}));
+    next();
+  });
+}
+
+function next(){
+  current=items.pop();
+  if(!current)return;
+  exercise.innerText=current.q||current.text;
+}
+
+function answer(ok){
+  session.total++;
+  ok?session.known++:session.review++;
+  statsText.innerText=`Total:${session.total} | Je sais:${session.known} | À revoir:${session.review}`;
+  next();
+}
+
+show("home");
+</script>
+
+</body>
+</html>
